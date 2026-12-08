@@ -1,6 +1,7 @@
 const API_URL = 'https://websys-final-project.onrender.com/api';
 const LOCAL_META_KEY = 'rtu_appointment_meta';
 const MAX_BOOKINGS_PER_DAY = 10;
+const MAX_LOGIN_ATTEMPTS = 3;
 
 // Holidays (YYYY-MM-DD) — automatically highlighted in yellow on the calendar
 const HOLIDAY_DATES = {
@@ -33,6 +34,7 @@ let selectedDoc = null;
 let currentStep = 1;
 let calendarDate = new Date();
 let selectedCalendarISO = null;
+let failedLoginAttempts = 0;
 
 // Initialize
 document.addEventListener('DOMContentLoaded', () => {
@@ -170,6 +172,7 @@ async function handleLogin(e) {
         const data = await response.json();
 
         if (response.ok) {
+            failedLoginAttempts = 0;
             currentUser = data.user;
             localStorage.setItem('user', JSON.stringify(currentUser));
             localStorage.setItem('token', data.token);
@@ -177,8 +180,14 @@ async function handleLogin(e) {
             switchView('homeView', 'Home Page');
             loadUserData();
         } else {
-            errorEl.textContent = data.message || 'Invalid credentials';
+            failedLoginAttempts += 1;
+            const message = data.message || 'Invalid credentials';
+            errorEl.textContent = `${message} (${failedLoginAttempts}/${MAX_LOGIN_ATTEMPTS})`;
             errorEl.classList.add('show');
+
+            if (failedLoginAttempts >= MAX_LOGIN_ATTEMPTS) {
+                alert('Go to Management Information System Office (MISO) if you forgot your password');
+            }
         }
     } catch (error) {
         errorEl.textContent = 'Connection error. Please try again.';
