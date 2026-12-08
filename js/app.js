@@ -2,7 +2,7 @@ const API_URL = 'https://websys-final-project.onrender.com/api';
 const LOCAL_META_KEY = 'rtu_appointment_meta';
 const MAX_BOOKINGS_PER_DAY = 10;
 
-// Holidays (YYYY-MM-DD) — color coding renders when chosen in a document request
+// Holidays (YYYY-MM-DD) — automatically highlighted in yellow on the calendar
 const HOLIDAY_DATES = {
     '2026-01-01': "New Year's Day",
     '2026-02-17': 'Chinese New Year',
@@ -780,24 +780,22 @@ function renderHomeCalendar() {
 
         const dayEvents = pickupsByDate[currentISO] || [];
         const isChosenInRequest = requestedDates.has(currentISO);
-        const holidayName = isChosenInRequest ? (HOLIDAY_DATES[currentISO] || '') : '';
+        const holidayName = HOLIDAY_DATES[currentISO] || '';
         const isFullyBooked = isChosenInRequest && dayEvents.length >= MAX_BOOKINGS_PER_DAY;
         const hasReady = isChosenInRequest && !isFullyBooked && dayEvents.some(ev => ev.isReady);
 
         const classes = ['calendar-day'];
         if (currentISO === todayISO) classes.push('today');
 
-        // Color coding only renders when the date was chosen in a document request
-        if (isChosenInRequest) {
-            if (isFullyBooked) {
-                classes.push('fully-booked'); // Red
-            } else if (holidayName) {
-                classes.push('holiday-day'); // Yellow
-            } else if (hasReady) {
-                classes.push('ready-pickup'); // Green
-            } else {
-                classes.push('has-pickup'); // Blue
-            }
+        // Holidays automatically render yellow; request states render when chosen in a request
+        if (isFullyBooked) {
+            classes.push('fully-booked'); // Red
+        } else if (holidayName) {
+            classes.push('holiday-day'); // Yellow automatically on holidays
+        } else if (isChosenInRequest && hasReady) {
+            classes.push('ready-pickup'); // Green
+        } else if (isChosenInRequest) {
+            classes.push('has-pickup'); // Blue
         }
 
         let eventsHtml = '';
@@ -810,7 +808,7 @@ function renderHomeCalendar() {
             `;
         }
 
-        if (dayEvents.length > 0) {
+        if (isChosenInRequest && dayEvents.length > 0) {
             eventsHtml += dayEvents.map(ev => {
                 const pillClass = isFullyBooked ? 'full' : (holidayName ? 'holiday' : (ev.isReady ? 'ready' : ''));
                 return `
