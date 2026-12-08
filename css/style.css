@@ -413,7 +413,7 @@ body {
 }
 
 /* =========================================================
-   HOME VIEW: HERO + STATS
+   HOME VIEW: HERO + STATS + CALENDAR
    ========================================================= */
 
 .hero-card {
@@ -533,6 +533,7 @@ body {
     font-size: 0.8rem;
     color: #475569;
     margin-bottom: 1rem;
+    flex-wrap: wrap;
 }
 
 .legend-item {
@@ -554,6 +555,14 @@ body {
 
 .legend-dot.scheduled {
     background-color: #3b82f6;
+}
+
+.legend-dot.holiday {
+    background-color: #eab308;
+}
+
+.legend-dot.full {
+    background-color: #dc2626;
 }
 
 .calendar-grid-header,
@@ -615,6 +624,26 @@ body {
     color: #14532d;
 }
 
+/* YELLOW highlight for holidays */
+.calendar-day.holiday-day {
+    background-color: #fef9c3;
+    border-color: #eab308;
+}
+
+.calendar-day.holiday-day .calendar-day-number {
+    color: #854d0e;
+}
+
+/* RED highlight when a requested date is fully booked */
+.calendar-day.fully-booked {
+    background-color: #fee2e2;
+    border-color: #ef4444;
+}
+
+.calendar-day.fully-booked .calendar-day-number {
+    color: #991b1b;
+}
+
 .cal-event-pill {
     font-size: 0.7rem;
     line-height: 1.2;
@@ -629,6 +658,18 @@ body {
 
 .cal-event-pill.ready {
     background: #16a34a;
+    color: #ffffff;
+    font-weight: 600;
+}
+
+.cal-event-pill.holiday {
+    background: #eab308;
+    color: #ffffff;
+    font-weight: 600;
+}
+
+.cal-event-pill.full {
+    background: #dc2626;
     color: #ffffff;
     font-weight: 600;
 }
