@@ -40,6 +40,9 @@ document.addEventListener('DOMContentLoaded', () => {
     initEventListeners();
     checkAuth();
     renderHomeCalendar();
+
+    // Warm up Render backend in the background so cold starts happen early
+    fetch(`${API_URL}/appointments`).catch(() => {});
 });
 
 function initEventListeners() {
@@ -299,7 +302,7 @@ function handleStep2Next() {
     goToWizardStep(3);
 }
 
-// Calls existing POST /api/appointments with exact payload
+// Calls existing POST /api/appointments with exact payload and updates UI immediately
 async function handleRequestSubmit(e) {
     e.preventDefault();
 
@@ -339,19 +342,32 @@ async function handleRequestSubmit(e) {
 
         if (response.ok) {
             const created = data.appointment || data;
-            const key = getAppointmentKey({
-                _id: created._id || created.id,
+            const newApt = {
+                _id: created._id || created.id || `temp-${Date.now()}`,
+                studentNumber: currentUser.studentNumber,
                 documentType,
                 pickupDate,
-                purpose
-            });
+                purpose,
+                status: created.status || 'Processing',
+                createdAt: created.createdAt || new Date().toISOString()
+            };
+
+            const key = getAppointmentKey(newApt);
             saveAppointmentMeta(key, { timeSlot, scheduledDate: pickupDate, cancelled: false });
 
-            alert('Appointment booked successfully! Confirmation email sent.');
+            // Render immediately without waiting for a blocking GET refresh
+            appointments.unshift(newApt);
+            renderDashboardStats();
+            renderHomeCalendar();
+            renderRequestsTable();
+            renderAppointmentsView();
+
             document.getElementById('documentRequestForm').reset();
             showDocumentCatalog();
-            await loadAppointments();
             switchView('myRequestsView', 'My Requests');
+
+            // Sync with server silently in the background
+            loadAppointments();
         } else {
             alert(data.message || 'Failed to book appointment');
         }
