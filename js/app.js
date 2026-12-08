@@ -1,5 +1,30 @@
 const API_URL = 'https://websys-final-project.onrender.com/api';
 const LOCAL_META_KEY = 'rtu_appointment_meta';
+const MAX_BOOKINGS_PER_DAY = 10;
+
+// Holidays (YYYY-MM-DD) — color coding renders when chosen in a document request
+const HOLIDAY_DATES = {
+    '2026-01-01': "New Year's Day",
+    '2026-02-17': 'Chinese New Year',
+    '2026-02-25': 'EDSA People Power Anniversary',
+    '2026-04-02': 'Maundy Thursday',
+    '2026-04-03': 'Good Friday',
+    '2026-04-04': 'Black Saturday',
+    '2026-04-09': 'Araw ng Kagitingan',
+    '2026-05-01': 'Labor Day',
+    '2026-06-12': 'Independence Day',
+    '2026-08-21': 'Ninoy Aquino Day',
+    '2026-08-31': 'National Heroes Day',
+    '2026-11-01': "All Saints' Day",
+    '2026-11-02': "All Souls' Day",
+    '2026-11-30': 'Bonifacio Day',
+    '2026-12-08': 'Feast of the Immaculate Conception',
+    '2026-12-24': 'Christmas Eve',
+    '2026-12-25': 'Christmas Day',
+    '2026-12-30': 'Rizal Day',
+    '2026-12-31': 'Last Day of the Year',
+    '2027-01-01': "New Year's Day"
+};
 
 // State
 let currentUser = null;
@@ -14,6 +39,7 @@ document.addEventListener('DOMContentLoaded', () => {
     setMinDateInputs();
     initEventListeners();
     checkAuth();
+    renderHomeCalendar();
 });
 
 function initEventListeners() {
@@ -147,6 +173,7 @@ function handleLogout() {
     localStorage.removeItem('token');
     currentUser = null;
     appointments = [];
+    renderHomeCalendar();
     document.getElementById('loginForm').reset();
     clearLoginError();
     showScreen('loginScreen');
@@ -185,6 +212,8 @@ function switchView(viewId, breadcrumbText) {
 
     if (viewId === 'requestView') {
         showDocumentCatalog();
+    } else if (viewId === 'homeView') {
+        renderHomeCalendar();
     }
 }
 
@@ -258,7 +287,6 @@ function handleStep2Next() {
         return;
     }
 
-    // Populate Step 3 Review Summary
     const fullName = currentUser.fullName || currentUser.studentNumber;
     const purpose = document.getElementById('purpose').value.trim();
 
@@ -310,7 +338,6 @@ async function handleRequestSubmit(e) {
         const data = await response.json();
 
         if (response.ok) {
-            // Save UI-only timeSlot locally so it displays in Appointments
             const created = data.appointment || data;
             const key = getAppointmentKey({
                 _id: created._id || created.id,
@@ -352,6 +379,7 @@ async function loadAppointments() {
         appointments = Array.isArray(data) ? data : (data.appointments || []);
 
         renderDashboardStats();
+        renderHomeCalendar();
         renderRequestsTable();
         renderAppointmentsView();
     } catch (error) {
@@ -435,7 +463,6 @@ function renderRequestsTable() {
         `;
     }).join('');
 
-    // Wire expandable row details
     tbody.querySelectorAll('.request-row').forEach(row => {
         row.addEventListener('click', () => {
             const detailRow = document.getElementById(row.dataset.detailId);
@@ -452,7 +479,6 @@ function renderAppointmentsView() {
     const listEl = document.getElementById('appointmentsList');
     const metaMap = getAppointmentMetaMap();
 
-    // Populate "Document request" dropdown
     selectEl.innerHTML = '<option value="">Select request</option>';
     appointments.forEach((apt, idx) => {
         const key = getAppointmentKey(apt);
@@ -464,7 +490,6 @@ function renderAppointmentsView() {
         selectEl.appendChild(option);
     });
 
-    // Populate "Your scheduled pickups"
     const activePickups = appointments.filter(apt => {
         const meta = metaMap[getAppointmentKey(apt)];
         return !meta || !meta.cancelled;
@@ -481,10 +506,6 @@ function renderAppointmentsView() {
         const docLabel = formatDocumentLabel(apt.documentType);
         const dateStr = meta.scheduledDate || toISODate(apt.pickupDate);
         const timeStr = meta.timeSlot || '10:00 AM';
-        renderDashboardStats();
-        renderHomeCalendar();
-        renderRequestsTable();
-        renderAppointmentsView();
 
         return `
             <div class="pickup-card" data-key="${escapeHtml(key)}">
@@ -505,7 +526,6 @@ function renderAppointmentsView() {
         `;
     }).join('');
 
-    // Wire Reschedule & Cancel pickup buttons
     listEl.querySelectorAll('.btn-reschedule').forEach(btn => {
         btn.addEventListener('click', () => {
             const key = btn.dataset.key;
@@ -525,6 +545,7 @@ function renderAppointmentsView() {
             if (!confirm('Remove this pickup schedule from your list?')) return;
             saveAppointmentMeta(key, { cancelled: true });
             renderAppointmentsView();
+            renderHomeCalendar();
         });
     });
 }
@@ -561,6 +582,7 @@ function handleSchedulePickup(e) {
     document.getElementById('appointmentForm').reset();
     document.getElementById('appointmentTimeSlot').value = '10:00 AM';
     renderAppointmentsView();
+    renderHomeCalendar();
 }
 
 // =========================================================
@@ -692,7 +714,6 @@ function escapeHtml(str) {
         .replace(/'/g, '&#39;');
 }
 
-
 function renderHomeCalendar() {
     const gridEl = document.getElementById('homeCalendarGrid');
     const monthLabelEl = document.getElementById('calMonthYear');
@@ -706,17 +727,26 @@ function renderHomeCalendar() {
         year: 'numeric'
     });
 
-    // Map active pickup schedules by YYYY-MM-DD
+    // Track dates chosen in document requests (and active pickup schedules)
     const metaMap = getAppointmentMetaMap();
     const pickupsByDate = {};
+    const requestedDates = new Set();
 
     appointments.forEach(apt => {
         const key = getAppointmentKey(apt);
         const meta = metaMap[key] || {};
+
+        const reqDateStr = toISODate(apt.pickupDate);
+        if (reqDateStr) {
+            requestedDates.add(reqDateStr);
+        }
+
         if (meta.cancelled) return;
 
-        const dateStr = meta.scheduledDate || toISODate(apt.pickupDate);
+        const dateStr = meta.scheduledDate || reqDateStr;
         if (!dateStr) return;
+
+        requestedDates.add(dateStr);
 
         const status = getAppointmentStatus(apt);
         const isReady = status === 'Ready for Pickup';
@@ -739,35 +769,58 @@ function renderHomeCalendar() {
 
     let html = '';
 
-    // Leading empty cells
     for (let i = 0; i < firstDayIndex; i++) {
         html += '<div class="calendar-day empty"></div>';
     }
 
-    // Calendar days
     for (let day = 1; day <= daysInMonth; day++) {
         const monthStr = String(month + 1).padStart(2, '0');
         const dayStr = String(day).padStart(2, '0');
         const currentISO = `${year}-${monthStr}-${dayStr}`;
 
         const dayEvents = pickupsByDate[currentISO] || [];
-        const hasReady = dayEvents.some(ev => ev.isReady);
-        const hasAny = dayEvents.length > 0;
+        const isChosenInRequest = requestedDates.has(currentISO);
+        const holidayName = isChosenInRequest ? (HOLIDAY_DATES[currentISO] || '') : '';
+        const isFullyBooked = isChosenInRequest && dayEvents.length >= MAX_BOOKINGS_PER_DAY;
+        const hasReady = isChosenInRequest && !isFullyBooked && dayEvents.some(ev => ev.isReady);
 
         const classes = ['calendar-day'];
         if (currentISO === todayISO) classes.push('today');
-        if (hasReady) {
-            classes.push('ready-pickup'); // Applies green highlight
-        } else if (hasAny) {
-            classes.push('has-pickup');
+
+        // Color coding only renders when the date was chosen in a document request
+        if (isChosenInRequest) {
+            if (isFullyBooked) {
+                classes.push('fully-booked'); // Red
+            } else if (holidayName) {
+                classes.push('holiday-day'); // Yellow
+            } else if (hasReady) {
+                classes.push('ready-pickup'); // Green
+            } else {
+                classes.push('has-pickup'); // Blue
+            }
         }
 
-        const eventsHtml = dayEvents.map(ev => `
-            <div class="cal-event-pill ${ev.isReady ? 'ready' : ''}" 
-                 title="${escapeHtml(ev.label)} (${escapeHtml(ev.time)}) - ${escapeHtml(ev.status)}">
-                ${escapeHtml(ev.label)}
-            </div>
-        `).join('');
+        let eventsHtml = '';
+
+        if (holidayName) {
+            eventsHtml += `
+                <div class="cal-event-pill holiday" title="${escapeHtml(holidayName)}">
+                    ${escapeHtml(holidayName)}
+                </div>
+            `;
+        }
+
+        if (dayEvents.length > 0) {
+            eventsHtml += dayEvents.map(ev => {
+                const pillClass = isFullyBooked ? 'full' : (holidayName ? 'holiday' : (ev.isReady ? 'ready' : ''));
+                return `
+                    <div class="cal-event-pill ${pillClass}"
+                         title="${escapeHtml(ev.label)} (${escapeHtml(ev.time)}) - ${escapeHtml(ev.status)}">
+                        ${escapeHtml(ev.label)}
+                    </div>
+                `;
+            }).join('');
+        }
 
         html += `
             <div class="${classes.join(' ')}">
