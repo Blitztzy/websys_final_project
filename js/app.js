@@ -311,6 +311,11 @@ function handleStep2Next() {
         return;
     }
 
+    if (HOLIDAY_DATES[pickupDate]) {
+        alert(`${pickupDate} is a holiday (${HOLIDAY_DATES[pickupDate]}) and is not available. Please choose another date.`);
+        return;
+    }
+
     const fullName = currentUser.fullName || currentUser.studentNumber;
     const purpose = document.getElementById('purpose').value.trim();
 
@@ -413,7 +418,16 @@ async function loadAppointments() {
         });
 
         const data = await response.json();
-        appointments = Array.isArray(data) ? data : (data.appointments || []);
+        const fetched = Array.isArray(data) ? data : (data.appointments || []);
+        const metaMap = getAppointmentMetaMap();
+
+        appointments = fetched.map(apt => {
+            const meta = metaMap[getAppointmentKey(apt)];
+            if (meta && meta.status === 'Cancelled') {
+                return { ...apt, status: 'Cancelled' };
+            }
+            return apt;
+        });
 
         renderDashboardStats();
         renderHomeCalendar();
@@ -473,6 +487,8 @@ function renderRequestsTable() {
         const dateLabel = formatShortDate(apt.createdAt || apt.pickupDate);
         const pickupLabel = formatShortDate(apt.pickupDate);
         const detailRowId = `req-detail-${idx}`;
+        const canCancel = status !== 'Cancelled' && status !== 'Completed';
+        const aptId = apt._id || apt.id || '';
 
         return `
             <tr class="request-row" data-detail-id="${detailRowId}">
@@ -494,6 +510,16 @@ function renderRequestsTable() {
                         <div><strong>Purpose:</strong> ${escapeHtml(apt.purpose || '—')}</div>
                         <div><strong>Pickup Date:</strong> ${escapeHtml(pickupLabel)}</div>
                         <div><strong>Location:</strong> Management Information System Office (MISO)</div>
+                        ${canCancel ? `
+                            <div>
+                                <button type="button"
+                                        class="btn-danger-outline btn-sm btn-cancel-request"
+                                        data-id="${escapeHtml(String(aptId))}"
+                                        data-index="${originalIdx}">
+                                    Cancel Request
+                                </button>
+                            </div>
+                        ` : ''}
                     </div>
                 </td>
             </tr>
@@ -506,6 +532,47 @@ function renderRequestsTable() {
             if (detailRow) {
                 detailRow.classList.toggle('open');
                 row.classList.toggle('expanded');
+            }
+        });
+    });
+
+    tbody.querySelectorAll('.btn-cancel-request').forEach(btn => {
+        btn.addEventListener('click', async (event) => {
+            event.stopPropagation();
+            const id = btn.dataset.id;
+            const idx = Number(btn.dataset.index);
+            const apt = appointments[idx];
+            if (!apt) return;
+
+            if (!confirm('Cancel this document request?')) return;
+
+            btn.disabled = true;
+            btn.textContent = 'Cancelling...';
+
+            try {
+                const token = localStorage.getItem('token');
+                if (id && !String(id).startsWith('temp-')) {
+                    await fetch(`${API_URL}/appointments/${encodeURIComponent(id)}`, {
+                        method: 'PATCH',
+                        headers: {
+                            'Content-Type': 'application/json',
+                            'Authorization': `Bearer ${token}`
+                        },
+                        body: JSON.stringify({ status: 'Cancelled' })
+                    });
+                }
+
+                apt.status = 'Cancelled';
+                saveAppointmentMeta(getAppointmentKey(apt), { cancelled: true, status: 'Cancelled' });
+
+                renderDashboardStats();
+                renderRequestsTable();
+                renderAppointmentsView();
+                renderHomeCalendar();
+            } catch (err) {
+                alert('Could not reach server to cancel request.');
+                btn.disabled = false;
+                btn.textContent = 'Cancel Request';
             }
         });
     });
@@ -686,6 +753,7 @@ function formatRequestId(apt, index) {
 function getAppointmentStatus(apt) {
     if (apt.status) {
         const s = apt.status.toLowerCase();
+        if (s.includes('cancel')) return 'Cancelled';
         if (s.includes('complete')) return 'Completed';
         if (s.includes('ready')) return 'Ready for Pickup';
         if (s.includes('process') || s.includes('pending')) return 'Processing';
@@ -775,19 +843,40 @@ function showCalendarDayDetails(isoDate, dayEl, dayEvents) {
     const remaining = Math.max(0, MAX_BOOKINGS_PER_DAY - count);
     const pct = Math.min(100, Math.round((count / MAX_BOOKINGS_PER_DAY) * 100));
     const holidayName = HOLIDAY_DATES[isoDate] || '';
+    const isHoliday = Boolean(holidayName);
+    const isWeekendDay = isWeekend(isoDate);
+    const isUnavailable = isHoliday || isWeekendDay;
     const readableDate = formatReadableDate(isoDate);
     const isFull = count >= MAX_BOOKINGS_PER_DAY;
-    const availabilityLabel = isFull
-        ? 'Fully Booked'
-        : `Available • ${remaining} slot${remaining === 1 ? '' : 's'} remaining`;
+
+    let availabilityLabel;
+    let badgeClass;
+
+    if (isHoliday) {
+        availabilityLabel = 'Not Available • Holiday';
+        badgeClass = 'unavailable';
+    } else if (isWeekendDay) {
+        availabilityLabel = 'Not Available • Weekend';
+        badgeClass = 'unavailable';
+    } else if (isFull) {
+        availabilityLabel = 'Fully Booked';
+        badgeClass = 'full';
+    } else {
+        availabilityLabel = `Available • ${remaining} slot${remaining === 1 ? '' : 's'} remaining`;
+        badgeClass = 'available';
+    }
 
     const summaryEl = document.getElementById('calendarDaySummary');
     if (summaryEl) {
-        const firstTime = dayEvents[0] ? ` (${dayEvents[0].time})` : '';
-        const firstLabel = dayEvents[0] ? ` • ${dayEvents[0].label}${firstTime}` : '';
-        const holidayPart = holidayName ? ` • ${holidayName}` : '';
-        summaryEl.textContent =
-            `Selected Date: ${readableDate} — ${count} / ${MAX_BOOKINGS_PER_DAY} Bookings Scheduled (${remaining} slots available)${firstLabel}${holidayPart}`;
+        if (isUnavailable) {
+            const reason = isHoliday ? `Holiday (${holidayName})` : 'Weekend';
+            summaryEl.textContent = `Selected Date: ${readableDate} — Not Available (${reason})`;
+        } else {
+            const firstTime = dayEvents[0] ? ` (${dayEvents[0].time})` : '';
+            const firstLabel = dayEvents[0] ? ` • ${dayEvents[0].label}${firstTime}` : '';
+            summaryEl.textContent =
+                `Selected Date: ${readableDate} — ${count} / ${MAX_BOOKINGS_PER_DAY} Bookings Scheduled (${remaining} slots available)${firstLabel}`;
+        }
     }
 
     const popover = document.getElementById('calendarDayPopover');
@@ -809,12 +898,12 @@ function showCalendarDayDetails(isoDate, dayEl, dayEvents) {
             <button type="button" class="cal-popover-close" aria-label="Close date details">&times;</button>
         </div>
         <div class="cal-popover-count">
-            <strong>${count}</strong> / ${MAX_BOOKINGS_PER_DAY} Scheduled (${remaining} slots remaining)
+            <strong>${count}</strong> / ${MAX_BOOKINGS_PER_DAY} Scheduled (${isUnavailable ? 0 : remaining} slots remaining)
         </div>
         <div class="cal-popover-bar">
-            <div class="cal-popover-bar-fill ${isFull ? 'full' : ''}" style="width: ${pct}%;"></div>
+            <div class="cal-popover-bar-fill ${isFull || isUnavailable ? 'full' : ''}" style="width: ${isUnavailable ? 100 : pct}%;"></div>
         </div>
-        <div class="cal-popover-badge ${isFull ? 'full' : 'available'}">
+        <div class="cal-popover-badge ${badgeClass}">
             ${escapeHtml(availabilityLabel)}
         </div>
         ${holidayHtml}
@@ -873,7 +962,7 @@ function renderHomeCalendar() {
             requestedDates.add(reqDateStr);
         }
 
-        if (meta.cancelled) return;
+        if (meta.cancelled || getAppointmentStatus(apt) === 'Cancelled') return;
 
         const dateStr = meta.scheduledDate || reqDateStr;
         if (!dateStr) return;
