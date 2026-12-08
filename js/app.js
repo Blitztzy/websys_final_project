@@ -32,6 +32,7 @@ let appointments = [];
 let selectedDoc = null;
 let currentStep = 1;
 let calendarDate = new Date();
+let selectedCalendarISO = null;
 
 // Initialize
 document.addEventListener('DOMContentLoaded', () => {
@@ -95,13 +96,30 @@ function initEventListeners() {
     if (prevMonthBtn && nextMonthBtn) {
         prevMonthBtn.addEventListener('click', () => {
             calendarDate.setMonth(calendarDate.getMonth() - 1);
+            closeCalendarPopover();
             renderHomeCalendar();
         });
         nextMonthBtn.addEventListener('click', () => {
             calendarDate.setMonth(calendarDate.getMonth() + 1);
+            closeCalendarPopover();
             renderHomeCalendar();
         });
     }
+
+    // Close calendar popover when clicking outside or pressing Escape
+    document.addEventListener('click', (e) => {
+        const popover = document.getElementById('calendarDayPopover');
+        if (!popover || !popover.classList.contains('open')) return;
+        if (!e.target.closest('.calendar-day') && !e.target.closest('#calendarDayPopover')) {
+            closeCalendarPopover();
+        }
+    });
+
+    document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape') {
+            closeCalendarPopover();
+        }
+    });
 }
 
 // =========================================================
@@ -176,6 +194,8 @@ function handleLogout() {
     localStorage.removeItem('token');
     currentUser = null;
     appointments = [];
+    selectedCalendarISO = null;
+    closeCalendarPopover();
     renderHomeCalendar();
     document.getElementById('loginForm').reset();
     clearLoginError();
@@ -214,6 +234,7 @@ function switchView(viewId, breadcrumbText) {
     }
 
     if (viewId === 'requestView') {
+        closeCalendarPopover();
         showDocumentCatalog();
     } else if (viewId === 'homeView') {
         renderHomeCalendar();
@@ -701,6 +722,16 @@ function toISODate(dateValue) {
     return d.toISOString().split('T')[0];
 }
 
+function formatReadableDate(isoDate) {
+    const [year, month, day] = isoDate.split('-').map(Number);
+    const d = new Date(year, month - 1, day);
+    return d.toLocaleDateString('en-US', {
+        month: 'long',
+        day: 'numeric',
+        year: 'numeric'
+    });
+}
+
 function getAppointmentKey(apt) {
     if (apt._id) return String(apt._id);
     if (apt.id) return String(apt.id);
@@ -728,6 +759,91 @@ function escapeHtml(str) {
         .replace(/>/g, '&gt;')
         .replace(/"/g, '&quot;')
         .replace(/'/g, '&#39;');
+}
+
+function closeCalendarPopover() {
+    const popover = document.getElementById('calendarDayPopover');
+    if (popover) {
+        popover.classList.remove('open');
+    }
+}
+
+function showCalendarDayDetails(isoDate, dayEl, dayEvents) {
+    selectedCalendarISO = isoDate;
+
+    const count = dayEvents.length;
+    const remaining = Math.max(0, MAX_BOOKINGS_PER_DAY - count);
+    const pct = Math.min(100, Math.round((count / MAX_BOOKINGS_PER_DAY) * 100));
+    const holidayName = HOLIDAY_DATES[isoDate] || '';
+    const readableDate = formatReadableDate(isoDate);
+    const isFull = count >= MAX_BOOKINGS_PER_DAY;
+    const availabilityLabel = isFull
+        ? 'Fully Booked'
+        : `Available • ${remaining} slot${remaining === 1 ? '' : 's'} remaining`;
+
+    const summaryEl = document.getElementById('calendarDaySummary');
+    if (summaryEl) {
+        const firstTime = dayEvents[0] ? ` (${dayEvents[0].time})` : '';
+        const firstLabel = dayEvents[0] ? ` • ${dayEvents[0].label}${firstTime}` : '';
+        const holidayPart = holidayName ? ` • ${holidayName}` : '';
+        summaryEl.textContent =
+            `Selected Date: ${readableDate} — ${count} / ${MAX_BOOKINGS_PER_DAY} Bookings Scheduled (${remaining} slots available)${firstLabel}${holidayPart}`;
+    }
+
+    const popover = document.getElementById('calendarDayPopover');
+    if (!popover || !dayEl) return;
+
+    const itemsHtml = dayEvents.length > 0
+        ? `<ul class="cal-popover-list">${dayEvents.map(ev =>
+            `<li><span class="cal-popover-dot"></span>${escapeHtml(ev.label)} <span class="cal-popover-time">(${escapeHtml(ev.time)})</span></li>`
+        ).join('')}</ul>`
+        : '';
+
+    const holidayHtml = holidayName
+        ? `<div class="cal-popover-holiday">Holiday: ${escapeHtml(holidayName)}</div>`
+        : '';
+
+    popover.innerHTML = `
+        <div class="cal-popover-header">
+            <strong>${escapeHtml(readableDate)}</strong>
+            <button type="button" class="cal-popover-close" aria-label="Close date details">&times;</button>
+        </div>
+        <div class="cal-popover-count">
+            <strong>${count}</strong> / ${MAX_BOOKINGS_PER_DAY} Scheduled (${remaining} slots remaining)
+        </div>
+        <div class="cal-popover-bar">
+            <div class="cal-popover-bar-fill ${isFull ? 'full' : ''}" style="width: ${pct}%;"></div>
+        </div>
+        <div class="cal-popover-badge ${isFull ? 'full' : 'available'}">
+            ${escapeHtml(availabilityLabel)}
+        </div>
+        ${holidayHtml}
+        ${itemsHtml}
+    `;
+
+    const cardEl = document.querySelector('.dashboard-calendar-card');
+    if (cardEl) {
+        const cardRect = cardEl.getBoundingClientRect();
+        const dayRect = dayEl.getBoundingClientRect();
+
+        popover.classList.add('open');
+
+        const popoverWidth = popover.offsetWidth || 280;
+        let left = dayRect.left - cardRect.left + (dayRect.width / 2) - (popoverWidth / 2);
+        left = Math.max(12, Math.min(left, cardRect.width - popoverWidth - 12));
+
+        const top = dayRect.bottom - cardRect.top + 8;
+        popover.style.left = `${left}px`;
+        popover.style.top = `${top}px`;
+    }
+
+    const closeBtn = popover.querySelector('.cal-popover-close');
+    if (closeBtn) {
+        closeBtn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            closeCalendarPopover();
+        });
+    }
 }
 
 function renderHomeCalendar() {
@@ -800,8 +916,9 @@ function renderHomeCalendar() {
         const isFullyBooked = isChosenInRequest && dayEvents.length >= MAX_BOOKINGS_PER_DAY;
         const hasReady = isChosenInRequest && !isFullyBooked && dayEvents.some(ev => ev.isReady);
 
-        const classes = ['calendar-day'];
+        const classes = ['calendar-day', 'clickable-day'];
         if (currentISO === todayISO) classes.push('today');
+        if (selectedCalendarISO === currentISO) classes.push('selected-day');
 
         // Holidays automatically render yellow; request states render when chosen in a request
         if (isFullyBooked) {
@@ -837,7 +954,7 @@ function renderHomeCalendar() {
         }
 
         html += `
-            <div class="${classes.join(' ')}">
+            <div class="${classes.join(' ')}" data-date="${currentISO}">
                 <span class="calendar-day-number">${day}</span>
                 ${eventsHtml}
             </div>
@@ -845,4 +962,16 @@ function renderHomeCalendar() {
     }
 
     gridEl.innerHTML = html;
+
+    gridEl.querySelectorAll('.calendar-day[data-date]').forEach(dayEl => {
+        dayEl.addEventListener('click', (e) => {
+            e.stopPropagation();
+            const isoDate = dayEl.dataset.date;
+            gridEl.querySelectorAll('.calendar-day.selected-day').forEach(el => {
+                el.classList.remove('selected-day');
+            });
+            dayEl.classList.add('selected-day');
+            showCalendarDayDetails(isoDate, dayEl, pickupsByDate[isoDate] || []);
+        });
+    });
 }
