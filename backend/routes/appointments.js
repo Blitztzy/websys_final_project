@@ -76,5 +76,39 @@ router.get('/:studentNumber', authenticateToken, async (req, res) => {
         res.status(500).json({ message: 'Failed to fetch appointments' });
     }
 });
+// Get user appointments
+router.get('/:studentNumber', authenticateToken, async (req, res) => {
+    // ... existing GET code ...
+});
 
+// Update appointment status (e.g., cancel request)
+router.patch('/:id', authenticateToken, async (req, res) => {
+    const { id } = req.params;
+    const { status } = req.body;
+
+    if (!status) {
+        return res.status(400).json({ message: 'Status is required' });
+    }
+
+    try {
+        const { data: appointment, error } = await supabase
+            .from('appointments')
+            .update({ status })
+            .eq('id', id)
+            .eq('student_number', req.user.studentNumber)
+            .select()
+            .single();
+
+        if (error) throw error;
+
+        if (!appointment) {
+            return res.status(404).json({ message: 'Appointment not found' });
+        }
+
+        res.json(appointment);
+    } catch (error) {
+        console.error('Update appointment error:', error);
+        res.status(500).json({ message: 'Failed to update appointment' });
+    }
+});
 module.exports = router;
