@@ -1442,3 +1442,7 @@ body {
         padding: 28px 22px;
     }
 }
+.cal-popover-badge.unavailable {
+    background: #fef3c7;
+    color: #92400e;
+}
