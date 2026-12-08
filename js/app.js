@@ -186,7 +186,7 @@ async function handleLogin(e) {
             errorEl.classList.add('show');
 
             if (failedLoginAttempts >= MAX_LOGIN_ATTEMPTS) {
-                alert('Go to Management Information System Office (MISO) if you forgot your password');
+                alert('Too many failed login attempts. Please visit the Management Information System Office (MISO) for password reset assistance.');
             }
         }
     } catch (error) {
