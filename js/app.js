@@ -43,9 +43,6 @@ document.addEventListener('DOMContentLoaded', () => {
     initEventListeners();
     checkAuth();
     renderHomeCalendar();
-
-    // Warm up Render backend in the background so cold starts happen early
-    fetch(`${API_URL}/appointments`).catch(() => {});
 });
 
 function initEventListeners() {
