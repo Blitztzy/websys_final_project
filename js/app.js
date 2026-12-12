@@ -50,16 +50,16 @@ document.addEventListener('DOMContentLoaded', () => {
 
 function initEventListeners() {
     // Auth
-    document.getElementById('loginForm').addEventListener('submit', handleLogin);
-    document.getElementById('logoutBtn').addEventListener('click', handleLogout);
-    document.getElementById('exitBtn').addEventListener('click', () => {
-        document.getElementById('loginForm').reset();
+    document.getElementById('loginForm')?.addEventListener('submit', handleLogin);
+    document.getElementById('logoutBtn')?.addEventListener('click', handleLogout);
+    document.getElementById('exitBtn')?.addEventListener('click', () => {
+        document.getElementById('loginForm')?.reset();
         clearLoginError();
     });
 
     // Clear login error when typing
     ['studentNumber', 'password'].forEach(id => {
-        document.getElementById(id).addEventListener('input', clearLoginError);
+        document.getElementById(id)?.addEventListener('input', clearLoginError);
     });
 
     // Sidebar navigation
@@ -75,22 +75,22 @@ function initEventListeners() {
     });
 
     // Wizard navigation
-    document.getElementById('backToCatalogBtn').addEventListener('click', showDocumentCatalog);
-    document.getElementById('step1BackBtn').addEventListener('click', showDocumentCatalog);
-    document.getElementById('step1NextBtn').addEventListener('click', handleStep1Next);
-    document.getElementById('step2BackBtn').addEventListener('click', () => goToWizardStep(1));
-    document.getElementById('step2NextBtn').addEventListener('click', handleStep2Next);
-    document.getElementById('step3BackBtn').addEventListener('click', () => goToWizardStep(2));
+    document.getElementById('backToCatalogBtn')?.addEventListener('click', showDocumentCatalog);
+    document.getElementById('step1BackBtn')?.addEventListener('click', showDocumentCatalog);
+    document.getElementById('step1NextBtn')?.addEventListener('click', handleStep1Next);
+    document.getElementById('step2BackBtn')?.addEventListener('click', () => goToWizardStep(1));
+    document.getElementById('step2NextBtn')?.addEventListener('click', handleStep2Next);
+    document.getElementById('step3BackBtn')?.addEventListener('click', () => goToWizardStep(2));
 
     // Step 3 submit -> POST /api/appointments
-    document.getElementById('documentRequestForm').addEventListener('submit', handleRequestSubmit);
+    document.getElementById('documentRequestForm')?.addEventListener('submit', handleRequestSubmit);
 
     // My Requests filters
-    document.getElementById('requestStatusFilter').addEventListener('change', renderRequestsTable);
-    document.getElementById('requestSearchInput').addEventListener('input', renderRequestsTable);
+    document.getElementById('requestStatusFilter')?.addEventListener('change', renderRequestsTable);
+    document.getElementById('requestSearchInput')?.addEventListener('input', renderRequestsTable);
 
     // Appointments pickup scheduler form
-    document.getElementById('appointmentForm').addEventListener('submit', handleSchedulePickup);
+    document.getElementById('appointmentForm')?.addEventListener('submit', handleSchedulePickup);
 
     // Home Calendar navigation
     const prevMonthBtn = document.getElementById('calPrevMonth');
@@ -131,9 +131,14 @@ function initEventListeners() {
 function checkAuth() {
     const user = localStorage.getItem('user');
     if (user) {
-        currentUser = JSON.parse(user);
-        showScreen('bookingScreen');
-        loadUserData();
+        try {
+            currentUser = JSON.parse(user);
+            showScreen('bookingScreen');
+            loadUserData();
+        } catch {
+            localStorage.removeItem('user');
+            showScreen('loginScreen');
+        }
     } else {
         showScreen('loginScreen');
     }
@@ -141,11 +146,12 @@ function checkAuth() {
 
 function showScreen(screenId) {
     document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
-    document.getElementById(screenId).classList.add('active');
+    document.getElementById(screenId)?.classList.add('active');
 }
 
 function clearLoginError() {
     const errorEl = document.getElementById('loginError');
+    if (!errorEl) return;
     errorEl.textContent = '';
     errorEl.classList.remove('show');
 }
@@ -173,6 +179,9 @@ async function handleLogin(e) {
 
         if (response.ok) {
             failedLoginAttempts = 0;
+            appointments = [];
+            selectedCalendarISO = null;
+            closeCalendarPopover();
             currentUser = data.user;
             localStorage.setItem('user', JSON.stringify(currentUser));
             localStorage.setItem('token', data.token);
@@ -205,8 +214,9 @@ function handleLogout() {
     appointments = [];
     selectedCalendarISO = null;
     closeCalendarPopover();
+    renderDashboardStats();
     renderHomeCalendar();
-    document.getElementById('loginForm').reset();
+    document.getElementById('loginForm')?.reset();
     clearLoginError();
     showScreen('loginScreen');
 }
@@ -377,7 +387,7 @@ async function handleRequestSubmit(e) {
 
         if (response.ok) {
             const created = data.appointment || data;
-            const newApt = {
+            const newApt = normalizeAppointment({
                 _id: created._id || created.id || `temp-${Date.now()}`,
                 studentNumber: currentUser.studentNumber,
                 documentType,
@@ -385,7 +395,7 @@ async function handleRequestSubmit(e) {
                 purpose,
                 status: created.status || 'Processing',
                 createdAt: created.createdAt || new Date().toISOString()
-            };
+            });
 
             const key = getAppointmentKey(newApt);
             saveAppointmentMeta(key, { timeSlot, scheduledDate: pickupDate, cancelled: false });
@@ -418,11 +428,22 @@ async function handleRequestSubmit(e) {
 // FETCH APPOINTMENTS (API UNCHANGED) & RENDER ALL VIEWS
 // =========================================================
 
+function normalizeAppointment(apt) {
+    return {
+        ...apt,
+        studentNumber: apt.studentNumber || apt.student_number || '',
+        pickupDate: apt.pickupDate || apt.pickup_date || apt.preferredPickupDate || '',
+        documentType: apt.documentType || apt.document_type || '',
+        createdAt: apt.createdAt || apt.created_at || ''
+    };
+}
+
 async function loadAppointments() {
     const token = localStorage.getItem('token');
+    if (!currentUser || !currentUser.studentNumber) return;
 
     try {
-        const response = await fetch(`${API_URL}/appointments/${currentUser.studentNumber}`, {
+        const response = await fetch(`${API_URL}/appointments/${encodeURIComponent(currentUser.studentNumber)}`, {
             headers: { 'Authorization': `Bearer ${token}` }
         });
 
@@ -430,13 +451,16 @@ async function loadAppointments() {
         const fetched = Array.isArray(data) ? data : (data.appointments || []);
         const metaMap = getAppointmentMetaMap();
 
-        appointments = fetched.map(apt => {
-            const meta = metaMap[getAppointmentKey(apt)];
-            if (meta && meta.status === 'Cancelled') {
-                return { ...apt, status: 'Cancelled' };
-            }
-            return apt;
-        });
+        appointments = fetched
+            .map(normalizeAppointment)
+            .filter(apt => !apt.studentNumber || String(apt.studentNumber) === String(currentUser.studentNumber))
+            .map(apt => {
+                const meta = metaMap[getAppointmentKey(apt)];
+                if (meta && meta.status === 'Cancelled') {
+                    return { ...apt, status: 'Cancelled' };
+                }
+                return apt;
+            });
 
         renderDashboardStats();
         renderHomeCalendar();
@@ -470,7 +494,7 @@ function renderRequestsTable() {
 
     const filtered = appointments.filter((apt, index) => {
         const status = getAppointmentStatus(apt);
-        const docLabel = formatDocumentLabel(apt.documentType).toLowerCase();
+        const docLabel = formatDocumentLabel(apt.documentType || apt.document_type).toLowerCase();
         const reqId = formatRequestId(apt, index).toLowerCase();
 
         const matchesStatus = filterValue === 'all' || status === filterValue;
@@ -490,11 +514,11 @@ function renderRequestsTable() {
     tbody.innerHTML = filtered.map((apt, idx) => {
         const originalIdx = appointments.indexOf(apt);
         const reqId = formatRequestId(apt, originalIdx);
-        const docLabel = formatDocumentLabel(apt.documentType);
+        const docLabel = formatDocumentLabel(apt.documentType || apt.document_type);
         const status = getAppointmentStatus(apt);
         const statusClass = status.toLowerCase().replace(/\s+/g, '-');
-        const dateLabel = formatShortDate(apt.createdAt || apt.pickupDate);
-        const pickupLabel = formatShortDate(apt.pickupDate);
+        const dateLabel = formatShortDate(apt.createdAt || apt.created_at || apt.pickupDate || apt.pickup_date);
+        const pickupLabel = formatShortDate(apt.pickupDate || apt.pickup_date);
         const detailRowId = `req-detail-${idx}`;
         const canCancel = status !== 'Cancelled' && status !== 'Completed';
         const aptId = apt._id || apt.id || '';
@@ -596,7 +620,7 @@ function renderAppointmentsView() {
     appointments.forEach((apt, idx) => {
         const key = getAppointmentKey(apt);
         const reqId = formatRequestId(apt, idx);
-        const docLabel = formatDocumentLabel(apt.documentType);
+        const docLabel = formatDocumentLabel(apt.documentType || apt.document_type);
         const option = document.createElement('option');
         option.value = key;
         option.textContent = `${docLabel} (${reqId})`;
@@ -616,8 +640,8 @@ function renderAppointmentsView() {
     listEl.innerHTML = activePickups.map(apt => {
         const key = getAppointmentKey(apt);
         const meta = metaMap[key] || {};
-        const docLabel = formatDocumentLabel(apt.documentType);
-        const dateStr = meta.scheduledDate || toISODate(apt.pickupDate);
+        const docLabel = formatDocumentLabel(apt.documentType || apt.document_type);
+        const dateStr = meta.scheduledDate || toISODate(apt.pickupDate || apt.pickup_date);
         const timeStr = meta.timeSlot || '10:00 AM';
 
         return `
@@ -646,7 +670,7 @@ function renderAppointmentsView() {
             const apt = appointments.find(a => getAppointmentKey(a) === key);
 
             selectEl.value = key;
-            document.getElementById('selectedDate').value = meta.scheduledDate || (apt ? toISODate(apt.pickupDate) : '');
+            document.getElementById('selectedDate').value = meta.scheduledDate || (apt ? toISODate(apt.pickupDate || apt.pickup_date) : '');
             document.getElementById('appointmentTimeSlot').value = meta.timeSlot || '10:00 AM';
             document.getElementById('selectedDate').focus();
         });
@@ -752,9 +776,11 @@ function formatDocumentLabel(type) {
 
 function formatRequestId(apt, index) {
     if (apt.requestId) return apt.requestId;
-    const year = apt.createdAt ? new Date(apt.createdAt).getFullYear() : new Date().getFullYear();
-    const suffix = apt._id
-        ? String(apt._id).slice(-4).toUpperCase()
+    const created = apt.createdAt || apt.created_at;
+    const year = created ? new Date(created).getFullYear() : new Date().getFullYear();
+    const rawId = apt._id || apt.id;
+    const suffix = rawId
+        ? String(rawId).slice(-4).toUpperCase()
         : String(1000 + index + 1);
     return `REQ-${year}-${suffix}`;
 }
@@ -768,10 +794,11 @@ function getAppointmentStatus(apt) {
         if (s.includes('process') || s.includes('pending')) return 'Processing';
     }
 
-    if (apt.pickupDate) {
+    const pickupVal = apt.pickupDate || apt.pickup_date;
+    if (pickupVal) {
         const today = new Date();
         today.setHours(0, 0, 0, 0);
-        const pickup = new Date(apt.pickupDate);
+        const pickup = new Date(pickupVal);
         pickup.setHours(0, 0, 0, 0);
 
         if (pickup < today) return 'Completed';
@@ -794,6 +821,7 @@ function formatShortDate(dateValue) {
 
 function toISODate(dateValue) {
     if (!dateValue) return '';
+    if (/^\d{4}-\d{2}-\d{2}$/.test(String(dateValue))) return String(dateValue);
     const d = new Date(dateValue);
     if (Number.isNaN(d.getTime())) return String(dateValue).slice(0, 10);
     return d.toISOString().split('T')[0];
@@ -810,9 +838,11 @@ function formatReadableDate(isoDate) {
 }
 
 function getAppointmentKey(apt) {
+    const docType = apt.documentType || apt.document_type || '';
+    const dateVal = apt.pickupDate || apt.pickup_date || '';
     if (apt._id) return String(apt._id);
     if (apt.id) return String(apt.id);
-    return `${apt.documentType}|${toISODate(apt.pickupDate)}|${apt.purpose || ''}`;
+    return `${docType}|${toISODate(dateVal)}|${apt.purpose || ''}`;
 }
 
 function getAppointmentMetaMap() {
@@ -966,7 +996,7 @@ function renderHomeCalendar() {
         const key = getAppointmentKey(apt);
         const meta = metaMap[key] || {};
 
-        const reqDateStr = toISODate(apt.pickupDate);
+        const reqDateStr = toISODate(apt.pickupDate || apt.pickup_date);
         if (reqDateStr) {
             requestedDates.add(reqDateStr);
         }
@@ -986,7 +1016,7 @@ function renderHomeCalendar() {
         }
 
         pickupsByDate[dateStr].push({
-            label: formatDocumentLabel(apt.documentType),
+            label: formatDocumentLabel(apt.documentType || apt.document_type),
             time: meta.timeSlot || '10:00 AM',
             status,
             isReady
