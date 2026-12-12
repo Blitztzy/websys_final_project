@@ -59,6 +59,13 @@ function initEventListeners() {
         document.getElementById(id)?.addEventListener('input', clearLoginError);
     });
 
+    // Re-check session when switching back to this Chrome window/tab
+    document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible' && currentUser) {
+            loadAppointments();
+        }
+    });
+
     // Sidebar navigation
     document.querySelectorAll('.nav-item').forEach(btn => {
         btn.addEventListener('click', () => {
@@ -122,8 +129,43 @@ function initEventListeners() {
 }
 
 // =========================================================
-// AUTHENTICATION (API UNCHANGED)
+// AUTHENTICATION & SINGLE-BROWSER SESSION ENFORCEMENT
 // =========================================================
+
+function getAuthHeaders(extraHeaders = {}) {
+    const token = localStorage.getItem('token') || '';
+    const sessionId = localStorage.getItem('sessionId') || '';
+    return {
+        ...(token ? { 'Authorization': `Bearer ${token}` } : {}),
+        'x-session-id': sessionId,
+        ...extraHeaders
+    };
+}
+
+function forceSessionLogout(message = 'You were logged out because this account signed in on another browser.') {
+    localStorage.removeItem('user');
+    localStorage.removeItem('token');
+    localStorage.removeItem('sessionId');
+    currentUser = null;
+    appointments = [];
+    selectedCalendarISO = null;
+    closeCalendarPopover();
+    renderDashboardStats();
+    renderHomeCalendar();
+    document.getElementById('loginForm')?.reset();
+
+    const errorEl = document.getElementById('loginError');
+    if (errorEl) {
+        errorEl.textContent = message;
+        errorEl.classList.add('show');
+    }
+
+    if (document.getElementById('loginScreen')) {
+        showScreen('loginScreen');
+    } else if (document.getElementById('bookingScreen')) {
+        window.location.replace('index.html');
+    }
+}
 
 function checkAuth() {
     const user = localStorage.getItem('user');
@@ -134,6 +176,8 @@ function checkAuth() {
             loadUserData();
         } catch {
             localStorage.removeItem('user');
+            localStorage.removeItem('token');
+            localStorage.removeItem('sessionId');
             showScreen('loginScreen');
         }
     } else {
@@ -182,6 +226,11 @@ async function handleLogin(e) {
             currentUser = data.user;
             localStorage.setItem('user', JSON.stringify(currentUser));
             localStorage.setItem('token', data.token);
+            if (data.sessionId) {
+                localStorage.setItem('sessionId', data.sessionId);
+            } else {
+                localStorage.removeItem('sessionId');
+            }
             showScreen('bookingScreen');
             switchView('homeView', 'Home Page');
             loadUserData();
@@ -207,6 +256,7 @@ async function handleLogin(e) {
 function handleLogout() {
     localStorage.removeItem('user');
     localStorage.removeItem('token');
+    localStorage.removeItem('sessionId');
     currentUser = null;
     appointments = [];
     selectedCalendarISO = null;
@@ -365,7 +415,6 @@ async function handleRequestSubmit(e) {
         purpose: purpose
     };
 
-    const token = localStorage.getItem('token');
     const confirmBtn = document.getElementById('confirmRequestBtn');
     confirmBtn.disabled = true;
     confirmBtn.textContent = 'Submitting...';
@@ -373,12 +422,14 @@ async function handleRequestSubmit(e) {
     try {
         const response = await fetch(`${API_URL}/appointments`, {
             method: 'POST',
-            headers: {
-                'Content-Type': 'application/json',
-                'Authorization': `Bearer ${token}`
-            },
+            headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
             body: JSON.stringify(appointmentData)
         });
+
+        if (response.status === 401) {
+            forceSessionLogout();
+            return;
+        }
 
         const data = await response.json();
 
@@ -436,13 +487,17 @@ function normalizeAppointment(apt) {
 }
 
 async function loadAppointments() {
-    const token = localStorage.getItem('token');
     if (!currentUser || !currentUser.studentNumber) return;
 
     try {
         const response = await fetch(`${API_URL}/appointments/${encodeURIComponent(currentUser.studentNumber)}`, {
-            headers: { 'Authorization': `Bearer ${token}` }
+            headers: getAuthHeaders()
         });
+
+        if (response.status === 401) {
+            forceSessionLogout();
+            return;
+        }
 
         const data = await response.json();
         const fetched = Array.isArray(data) ? data : (data.appointments || []);
@@ -580,16 +635,17 @@ function renderRequestsTable() {
             btn.textContent = 'Cancelling...';
 
             try {
-                const token = localStorage.getItem('token');
                 if (id && !String(id).startsWith('temp-')) {
-                    await fetch(`${API_URL}/appointments/${encodeURIComponent(id)}`, {
+                    const patchResponse = await fetch(`${API_URL}/appointments/${encodeURIComponent(id)}`, {
                         method: 'PATCH',
-                        headers: {
-                            'Content-Type': 'application/json',
-                            'Authorization': `Bearer ${token}`
-                        },
+                        headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
                         body: JSON.stringify({ status: 'Cancelled' })
                     });
+
+                    if (patchResponse.status === 401) {
+                        forceSessionLogout();
+                        return;
+                    }
                 }
 
                 apt.status = 'Cancelled';
