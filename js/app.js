@@ -36,31 +36,119 @@ let calendarDate = new Date();
 let selectedCalendarISO = null;
 let failedLoginAttempts = 0;
 
-// Initialize
+// Initialize based on which HTML page is loaded
 document.addEventListener('DOMContentLoaded', () => {
-    setTodayDateDisplay();
-    setMinDateInputs();
-    initEventListeners();
-    checkAuth();
-    renderHomeCalendar();
-
-    // Warm up Render backend in the background so cold starts happen early
-    fetch(`${API_URL}/appointments`).catch(() => {});
+    if (document.getElementById('loginScreen')) {
+        initLoginPage();
+    } else if (document.getElementById('bookingScreen')) {
+        initDashboardPage();
+    }
 });
 
-function initEventListeners() {
-    // Auth
-    document.getElementById('loginForm').addEventListener('submit', handleLogin);
-    document.getElementById('logoutBtn').addEventListener('click', handleLogout);
-    document.getElementById('exitBtn').addEventListener('click', () => {
-        document.getElementById('loginForm').reset();
+// =========================================================
+// LOGIN PAGE (index.html)
+// =========================================================
+
+function initLoginPage() {
+    if (localStorage.getItem('user')) {
+        window.location.replace('home.html');
+        return;
+    }
+
+    const loginForm = document.getElementById('loginForm');
+    const exitBtn = document.getElementById('exitBtn');
+
+    loginForm?.addEventListener('submit', handleLogin);
+    exitBtn?.addEventListener('click', () => {
+        loginForm?.reset();
         clearLoginError();
     });
 
-    // Clear login error when typing
     ['studentNumber', 'password'].forEach(id => {
-        document.getElementById(id).addEventListener('input', clearLoginError);
+        document.getElementById(id)?.addEventListener('input', clearLoginError);
     });
+}
+
+function clearLoginError() {
+    const errorEl = document.getElementById('loginError');
+    if (!errorEl) return;
+    errorEl.textContent = '';
+    errorEl.classList.remove('show');
+}
+
+async function handleLogin(e) {
+    e.preventDefault();
+
+    const studentNumber = document.getElementById('studentNumber').value.trim();
+    const password = document.getElementById('password').value;
+    const errorEl = document.getElementById('loginError');
+    const submitBtn = e.target.querySelector('button[type="submit"]');
+
+    clearLoginError();
+    submitBtn.disabled = true;
+    submitBtn.textContent = 'Logging in...';
+
+    try {
+        const response = await fetch(`${API_URL}/auth/login`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ studentNumber, password })
+        });
+
+        const data = await response.json();
+
+        if (response.ok) {
+            failedLoginAttempts = 0;
+            localStorage.setItem('user', JSON.stringify(data.user));
+            localStorage.setItem('token', data.token);
+            window.location.href = 'home.html';
+        } else {
+            failedLoginAttempts += 1;
+            const message = data.message || 'Invalid credentials';
+            errorEl.textContent = `${message} (${failedLoginAttempts}/${MAX_LOGIN_ATTEMPTS})`;
+            errorEl.classList.add('show');
+
+            if (failedLoginAttempts >= MAX_LOGIN_ATTEMPTS) {
+                alert('Too many failed login attempts. Please visit the Management Information System Office (MISO) for password reset assistance.');
+            }
+        }
+    } catch (error) {
+        errorEl.textContent = 'Connection error. Please try again.';
+        errorEl.classList.add('show');
+    } finally {
+        submitBtn.disabled = false;
+        submitBtn.textContent = 'Login';
+    }
+}
+
+// =========================================================
+// DASHBOARD PAGE (home.html)
+// =========================================================
+
+function initDashboardPage() {
+    const savedUser = localStorage.getItem('user');
+    if (!savedUser) {
+        window.location.replace('index.html');
+        return;
+    }
+
+    try {
+        currentUser = JSON.parse(savedUser);
+    } catch {
+        localStorage.removeItem('user');
+        window.location.replace('index.html');
+        return;
+    }
+
+    setTodayDateDisplay();
+    setMinDateInputs();
+    initDashboardEventListeners();
+    loadUserData();
+    renderHomeCalendar();
+}
+
+function initDashboardEventListeners() {
+    document.getElementById('logoutBtn')?.addEventListener('click', handleLogout);
 
     // Sidebar navigation
     document.querySelectorAll('.nav-item').forEach(btn => {
@@ -75,22 +163,22 @@ function initEventListeners() {
     });
 
     // Wizard navigation
-    document.getElementById('backToCatalogBtn').addEventListener('click', showDocumentCatalog);
-    document.getElementById('step1BackBtn').addEventListener('click', showDocumentCatalog);
-    document.getElementById('step1NextBtn').addEventListener('click', handleStep1Next);
-    document.getElementById('step2BackBtn').addEventListener('click', () => goToWizardStep(1));
-    document.getElementById('step2NextBtn').addEventListener('click', handleStep2Next);
-    document.getElementById('step3BackBtn').addEventListener('click', () => goToWizardStep(2));
+    document.getElementById('backToCatalogBtn')?.addEventListener('click', showDocumentCatalog);
+    document.getElementById('step1BackBtn')?.addEventListener('click', showDocumentCatalog);
+    document.getElementById('step1NextBtn')?.addEventListener('click', handleStep1Next);
+    document.getElementById('step2BackBtn')?.addEventListener('click', () => goToWizardStep(1));
+    document.getElementById('step2NextBtn')?.addEventListener('click', handleStep2Next);
+    document.getElementById('step3BackBtn')?.addEventListener('click', () => goToWizardStep(2));
 
     // Step 3 submit -> POST /api/appointments
-    document.getElementById('documentRequestForm').addEventListener('submit', handleRequestSubmit);
+    document.getElementById('documentRequestForm')?.addEventListener('submit', handleRequestSubmit);
 
     // My Requests filters
-    document.getElementById('requestStatusFilter').addEventListener('change', renderRequestsTable);
-    document.getElementById('requestSearchInput').addEventListener('input', renderRequestsTable);
+    document.getElementById('requestStatusFilter')?.addEventListener('change', renderRequestsTable);
+    document.getElementById('requestSearchInput')?.addEventListener('input', renderRequestsTable);
 
     // Appointments pickup scheduler form
-    document.getElementById('appointmentForm').addEventListener('submit', handleSchedulePickup);
+    document.getElementById('appointmentForm')?.addEventListener('submit', handleSchedulePickup);
 
     // Home Calendar navigation
     const prevMonthBtn = document.getElementById('calPrevMonth');
@@ -124,91 +212,12 @@ function initEventListeners() {
     });
 }
 
-// =========================================================
-// AUTHENTICATION (API UNCHANGED)
-// =========================================================
-
-function checkAuth() {
-    const user = localStorage.getItem('user');
-    if (user) {
-        currentUser = JSON.parse(user);
-        showScreen('bookingScreen');
-        loadUserData();
-    } else {
-        showScreen('loginScreen');
-    }
-}
-
-function showScreen(screenId) {
-    document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
-    document.getElementById(screenId).classList.add('active');
-}
-
-function clearLoginError() {
-    const errorEl = document.getElementById('loginError');
-    errorEl.textContent = '';
-    errorEl.classList.remove('show');
-}
-
-async function handleLogin(e) {
-    e.preventDefault();
-
-    const studentNumber = document.getElementById('studentNumber').value.trim();
-    const password = document.getElementById('password').value;
-    const errorEl = document.getElementById('loginError');
-    const submitBtn = e.target.querySelector('button[type="submit"]');
-
-    clearLoginError();
-    submitBtn.disabled = true;
-    submitBtn.textContent = 'Logging in...';
-
-    try {
-        const response = await fetch(`${API_URL}/auth/login`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ studentNumber, password })
-        });
-
-        const data = await response.json();
-
-        if (response.ok) {
-            failedLoginAttempts = 0;
-            currentUser = data.user;
-            localStorage.setItem('user', JSON.stringify(currentUser));
-            localStorage.setItem('token', data.token);
-            showScreen('bookingScreen');
-            switchView('homeView', 'Home Page');
-            loadUserData();
-        } else {
-            failedLoginAttempts += 1;
-            const message = data.message || 'Invalid credentials';
-            errorEl.textContent = `${message} (${failedLoginAttempts}/${MAX_LOGIN_ATTEMPTS})`;
-            errorEl.classList.add('show');
-
-            if (failedLoginAttempts >= MAX_LOGIN_ATTEMPTS) {
-                alert('Too many failed login attempts. Please visit the Management Information System Office (MISO) for password reset assistance.');
-            }
-        }
-    } catch (error) {
-        errorEl.textContent = 'Connection error. Please try again.';
-        errorEl.classList.add('show');
-    } finally {
-        submitBtn.disabled = false;
-        submitBtn.textContent = 'Login';
-    }
-}
-
 function handleLogout() {
     localStorage.removeItem('user');
     localStorage.removeItem('token');
     currentUser = null;
     appointments = [];
-    selectedCalendarISO = null;
-    closeCalendarPopover();
-    renderHomeCalendar();
-    document.getElementById('loginForm').reset();
-    clearLoginError();
-    showScreen('loginScreen');
+    window.location.href = 'index.html';
 }
 
 // =========================================================
