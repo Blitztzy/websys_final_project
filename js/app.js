@@ -33,7 +33,6 @@ let appointments = [];
 let selectedDoc = null;
 let currentStep = 1;
 let calendarDate = new Date();
-let wizardCalDate = new Date();
 let selectedCalendarISO = null;
 let failedLoginAttempts = 0;
 
@@ -86,9 +85,6 @@ function initEventListeners() {
     // Step 3 submit -> POST /api/appointments
     document.getElementById('documentRequestForm').addEventListener('submit', handleRequestSubmit);
 
-    // Color-coded calendar inside Wizard Step 2
-    initWizardDatePicker();
-
     // My Requests filters
     document.getElementById('requestStatusFilter').addEventListener('change', renderRequestsTable);
     document.getElementById('requestSearchInput').addEventListener('input', renderRequestsTable);
@@ -124,7 +120,6 @@ function initEventListeners() {
     document.addEventListener('keydown', (e) => {
         if (e.key === 'Escape') {
             closeCalendarPopover();
-            document.getElementById('wizardCalendarPopup')?.classList.remove('open');
         }
     });
 }
@@ -272,9 +267,6 @@ function openRequestWizard(card) {
         `${selectedDoc.days} • PHP ${selectedDoc.fee} per copy`;
 
     document.getElementById('documentRequestForm').reset();
-    document.getElementById('preferredPickupDate').value = '';
-    const wizardDateInput = document.getElementById('wizardPickupDateInput');
-    if (wizardDateInput) wizardDateInput.value = '';
     document.getElementById('documentType').value = selectedDoc.name;
     document.getElementById('preferredTimeSlot').value = '10:00 AM';
 
@@ -286,7 +278,6 @@ function openRequestWizard(card) {
 function showDocumentCatalog() {
     document.getElementById('requestWizard').classList.remove('active');
     document.getElementById('documentCatalog').classList.add('active');
-    document.getElementById('wizardCalendarPopup')?.classList.remove('open');
     selectedDoc = null;
 }
 
@@ -320,7 +311,7 @@ function handleStep2Next() {
 
     if (!pickupDate) {
         alert('Please select a preferred pickup date.');
-        document.getElementById('wizardPickupDateInput')?.focus();
+        document.getElementById('preferredPickupDate').focus();
         return;
     }
 
@@ -334,11 +325,6 @@ function handleStep2Next() {
         return;
     }
 
-    if (getBookingsCountForISO(pickupDate) >= MAX_BOOKINGS_PER_DAY) {
-        alert(`${pickupDate} is already fully booked (${MAX_BOOKINGS_PER_DAY}/${MAX_BOOKINGS_PER_DAY}). Please choose another date.`);
-        return;
-    }
-
     const fullName = currentUser.fullName || currentUser.studentNumber;
     const purpose = document.getElementById('purpose').value.trim();
 
@@ -349,156 +335,6 @@ function handleStep2Next() {
     document.getElementById('reviewAmount').textContent = `PHP ${selectedDoc.fee.toFixed(2)}`;
 
     goToWizardStep(3);
-}
-
-// =========================================================
-// WIZARD PICKUP DATE COLOR-CODED CALENDAR
-// =========================================================
-
-function initWizardDatePicker() {
-    const displayInput = document.getElementById('wizardPickupDateInput');
-    const hiddenInput = document.getElementById('preferredPickupDate');
-    const popup = document.getElementById('wizardCalendarPopup');
-    const prevBtn = document.getElementById('wizardCalPrevMonth');
-    const nextBtn = document.getElementById('wizardCalNextMonth');
-
-    if (!displayInput || !hiddenInput || !popup) return;
-
-    displayInput.addEventListener('click', (e) => {
-        e.stopPropagation();
-        const isOpen = popup.classList.contains('open');
-        if (!isOpen) {
-            if (hiddenInput.value) {
-                const [y, m] = hiddenInput.value.split('-').map(Number);
-                wizardCalDate = new Date(y, m - 1, 1);
-            } else {
-                wizardCalDate = new Date();
-            }
-            renderWizardCalendar();
-        }
-        popup.classList.toggle('open', !isOpen);
-    });
-
-    prevBtn?.addEventListener('click', (e) => {
-        e.stopPropagation();
-        wizardCalDate.setMonth(wizardCalDate.getMonth() - 1);
-        renderWizardCalendar();
-    });
-
-    nextBtn?.addEventListener('click', (e) => {
-        e.stopPropagation();
-        wizardCalDate.setMonth(wizardCalDate.getMonth() + 1);
-        renderWizardCalendar();
-    });
-
-    document.addEventListener('click', (e) => {
-        if (!e.target.closest('#wizardDatePicker')) {
-            popup.classList.remove('open');
-        }
-    });
-}
-
-function getBookingsCountForISO(isoDate) {
-    const metaMap = getAppointmentMetaMap();
-    return appointments.filter(apt => {
-        const key = getAppointmentKey(apt);
-        const meta = metaMap[key] || {};
-        if (meta.cancelled || getAppointmentStatus(apt) === 'Cancelled') return false;
-        const aptDate = meta.scheduledDate || toISODate(apt.pickupDate);
-        return aptDate === isoDate;
-    }).length;
-}
-
-function renderWizardCalendar() {
-    const gridEl = document.getElementById('wizardCalDaysGrid');
-    const labelEl = document.getElementById('wizardCalMonthLabel');
-    const displayInput = document.getElementById('wizardPickupDateInput');
-    const hiddenInput = document.getElementById('preferredPickupDate');
-    const popup = document.getElementById('wizardCalendarPopup');
-
-    if (!gridEl || !labelEl || !hiddenInput) return;
-
-    const year = wizardCalDate.getFullYear();
-    const month = wizardCalDate.getMonth();
-
-    labelEl.textContent = new Date(year, month, 1).toLocaleDateString('en-US', {
-        month: 'long',
-        year: 'numeric'
-    });
-
-    const firstDayIndex = new Date(year, month, 1).getDay();
-    const daysInMonth = new Date(year, month + 1, 0).getDate();
-    const todayISO = toISODate(new Date());
-    const selectedISO = hiddenInput.value;
-
-    let html = '';
-
-    for (let i = 0; i < firstDayIndex; i++) {
-        html += '<div class="wizard-cal-day empty"></div>';
-    }
-
-    for (let day = 1; day <= daysInMonth; day++) {
-        const mm = String(month + 1).padStart(2, '0');
-        const dd = String(day).padStart(2, '0');
-        const isoDate = `${year}-${mm}-${dd}`;
-
-        const count = getBookingsCountForISO(isoDate);
-        const isFull = count >= MAX_BOOKINGS_PER_DAY;
-        const isHoliday = Boolean(HOLIDAY_DATES[isoDate]);
-        const isWeekendDay = isWeekend(isoDate);
-        const isPast = isoDate < todayISO;
-
-        const classes = ['wizard-cal-day'];
-        if (selectedISO === isoDate) classes.push('is-selected');
-
-        let disabledAttr = '';
-        let titleText = `${formatReadableDate(isoDate)} — ${count}/${MAX_BOOKINGS_PER_DAY} booked`;
-
-        if (isPast || isWeekendDay) {
-            classes.push('is-disabled');
-            disabledAttr = 'disabled';
-            titleText = isPast ? 'Past date unavailable' : 'Weekend unavailable';
-        } else if (isHoliday) {
-            classes.push('is-holiday');
-            disabledAttr = 'disabled';
-            titleText = `Holiday: ${HOLIDAY_DATES[isoDate]}`;
-        } else if (isFull) {
-            classes.push('is-full');
-            disabledAttr = 'disabled';
-            titleText = `Fully booked (${MAX_BOOKINGS_PER_DAY}/${MAX_BOOKINGS_PER_DAY})`;
-        } else {
-            classes.push('is-available');
-            titleText = `Available (${count}/${MAX_BOOKINGS_PER_DAY} booked)`;
-        }
-
-        html += `
-            <button
-                type="button"
-                class="${classes.join(' ')}"
-                data-iso="${isoDate}"
-                title="${escapeHtml(titleText)}"
-                ${disabledAttr}
-            >
-                <span>${day}</span>
-                ${(!isPast && !isWeekendDay && !isHoliday) ? `<span class="wizard-cal-count">${count}/${MAX_BOOKINGS_PER_DAY}</span>` : ''}
-            </button>
-        `;
-    }
-
-    gridEl.innerHTML = html;
-
-    gridEl.querySelectorAll('.wizard-cal-day.is-available').forEach(btn => {
-        btn.addEventListener('click', (e) => {
-            e.stopPropagation();
-            const pickedISO = btn.dataset.iso;
-            hiddenInput.value = pickedISO;
-            if (displayInput) {
-                displayInput.value = formatReadableDate(pickedISO);
-            }
-            popup?.classList.remove('open');
-            renderWizardCalendar();
-        });
-    });
 }
 
 // Calls existing POST /api/appointments with exact payload and updates UI immediately
@@ -562,9 +398,6 @@ async function handleRequestSubmit(e) {
             renderAppointmentsView();
 
             document.getElementById('documentRequestForm').reset();
-            document.getElementById('preferredPickupDate').value = '';
-            const wizardDateInput = document.getElementById('wizardPickupDateInput');
-            if (wizardDateInput) wizardDateInput.value = '';
             showDocumentCatalog();
             switchView('myRequestsView', 'My Requests');
 
