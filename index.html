@@ -323,8 +323,39 @@
                             <div id="wizardStep2" class="wizard-step">
                                 <div class="form-row">
                                     <div class="form-group">
-                                        <label for="preferredPickupDate">Preferred pick up date</label>
-                                        <input type="date" id="preferredPickupDate" name="preferredPickupDate" required>
+                                        <label for="wizardPickupDateInput">Preferred pick up date</label>
+                                        <div class="wizard-date-picker-wrapper" id="wizardDatePicker">
+                                            <input
+                                                type="text"
+                                                id="wizardPickupDateInput"
+                                                name="preferredPickupDateDisplay"
+                                                class="wizard-date-input"
+                                                placeholder="Select a date"
+                                                readonly
+                                                required
+                                                autocomplete="off"
+                                            >
+                                            <input type="hidden" id="preferredPickupDate" name="preferredPickupDate" required>
+
+                                            <div id="wizardCalendarPopup" class="wizard-calendar-popup" role="dialog" aria-label="Preferred pickup date calendar">
+                                                <div class="wizard-cal-header">
+                                                    <button type="button" id="wizardCalPrevMonth" class="wizard-cal-nav-btn" aria-label="Previous month">&lsaquo;</button>
+                                                    <span id="wizardCalMonthLabel" class="wizard-cal-month-label">December 2026</span>
+                                                    <button type="button" id="wizardCalNextMonth" class="wizard-cal-nav-btn" aria-label="Next month">&rsaquo;</button>
+                                                </div>
+
+                                                <div class="wizard-cal-weekdays">
+                                                    <div>Sun</div><div>Mon</div><div>Tue</div><div>Wed</div><div>Thu</div><div>Fri</div><div>Sat</div>
+                                                </div>
+                                                <div id="wizardCalDaysGrid" class="wizard-cal-grid"></div>
+
+                                                <div class="wizard-cal-legend">
+                                                    <span><i class="wizard-legend-dot available"></i> Available (&lt;10)</span>
+                                                    <span><i class="wizard-legend-dot full"></i> Full (10/10)</span>
+                                                    <span><i class="wizard-legend-dot holiday"></i> Holiday</span>
+                                                </div>
+                                            </div>
+                                        </div>
                                     </div>
 
                                     <div class="form-group">
